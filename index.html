@@ -209,6 +209,8 @@ const LEGACY_WORKOUTS = [
 ];
 const exercise = (name, sets, reps, rest, photo) =>
   ({ name, reps: Array(sets).fill(reps), rest, photo, prev: [] });
+// Отдельный номер, чтобы не сдвигать сохранённые позиции, включая добавленные пользователем упражнения.
+const REVERSE_PEC_DECK_SLOT = -1;
 const ACTIVE_WORKOUTS = [
   {
     id: "v2-chest", tab: "Грудь", title: "Грудь, дельты и руки",
@@ -225,6 +227,7 @@ const ACTIVE_WORKOUTS = [
   },
   {
     id: "v2-back", tab: "Спина", title: "Спина, задняя дельта и руки",
+    reverseFlyIndex: 4,
     exercises: [
       exercise("Гиперэкстензия", 3, "12-15", 90, "Hyperextensions_Back_Extensions"),
       exercise("Тяга верхнего блока к груди", 4, "8-12", 120, "Wide-Grip_Lat_Pulldown"),
@@ -238,6 +241,7 @@ const ACTIVE_WORKOUTS = [
   },
   {
     id: "v2-arms", tab: "Руки и дельты", title: "Руки и дельты",
+    reverseFlyIndex: 2,
     exercises: [
       exercise("Жим гантелей сидя", 3, "8-12", 120, "Seated_Dumbbell_Press"),
       exercise("Махи гантелями в стороны", 3, "12-20", 60, "Side_Lateral_Raise"),
@@ -323,6 +327,13 @@ function applyPlan(w) {
   const p = plans[w.id] || {};
   const list = w.base.map((e, i) => Object.assign({}, e, (p.ex || {})[i] || {}));
   (p.extra || []).forEach(e => list.push(Object.assign({ rest: 120, prev: [] }, e)));
+  if (w.reverseFlyIndex !== undefined) {
+    list[w.reverseFlyIndex].hidden = true;
+    list[REVERSE_PEC_DECK_SLOT] = Object.assign(
+      exercise("Обратная бабочка", 3, "12-20", 60, "Reverse_Machine_Flyes"),
+      p.ex?.[REVERSE_PEC_DECK_SLOT]
+    );
+  }
   w.exercises = list;
   w.order = p.order || null;
 }
@@ -513,7 +524,7 @@ function noteFor(w, ei, date) {
 }
 
 // Архивный план выводит дорожку первой. all — включая скрытые упражнения для истории.
-const orderOf = (w, all) => {
+const orderOf = (w, all, date) => {
   const idx = w.exercises.map((_, i) => i);
   let order;
   if (w.order) { // порядок, выбранный в редакторе; новые упражнения добавляются в конец
@@ -524,8 +535,19 @@ const orderOf = (w, all) => {
   } else {
     order = idx;
   }
-  return all ? order : order.filter(i => !w.exercises[i].hidden);
+  if (w.reverseFlyIndex !== undefined && !order.includes(REVERSE_PEC_DECK_SLOT)) {
+    order.splice(order.indexOf(w.reverseFlyIndex) + 1, 0, REVERSE_PEC_DECK_SLOT);
+  }
+  if (all) return order;
+  const slots = date && state[date]?.[w.id]?.ex;
+  const usedReverseFly = w.reverseFlyIndex !== undefined && slots?.[w.reverseFlyIndex];
+  return order.filter(i => {
+    if (usedReverseFly && i === w.reverseFlyIndex) return true;
+    if (usedReverseFly && i === REVERSE_PEC_DECK_SLOT && !slots[i]) return false;
+    return !w.exercises[i].hidden;
+  });
 };
+const editorOrder = w => orderOf(w, true).filter(i => i !== w.reverseFlyIndex);
 // "7x5.5" -> "7 мин · 5.5 км/ч"
 const fmtCardio = v => {
   const s = splitSet(v);
@@ -545,7 +567,8 @@ function analysisHtml(date, w) {
   if (!pd) return `<div class="an-empty">Сравнивать пока не с чем: это первая записанная тренировка.</div>`;
   let vNow = 0, vPrev = 0, better = 0, cmp = 0, recs = 0;
   const rows = [];
-  w.exercises.forEach((ex, ei) => {
+  orderOf(w, true).forEach(ei => {
+    const ex = w.exercises[ei];
     if (ex.cardio) { // бег: сравниваем время и скорость по этапам, в общий объём не входит
       const na = getSlot(date, w.id, ei).today, nb = getSlot(pd, w.id, ei).today;
       const lines = ex.reps.map((label, si) => {
@@ -664,7 +687,8 @@ function renderHistory() {
   return html + (calDay ? items.filter(i => i.date === calDay) : items).map(({ date, w, r, done }) => {
     const d = new Date(date + "T12:00:00");
     const strength = done.filter(x => !x.ex.cardio);
-    const total = w.exercises.filter((e, i) => !e.cardio && (w.legacy || !e.hidden || r.ex?.[i])).length;
+    const visible = orderOf(w, false, date);
+    const total = orderOf(w, true).filter(i => !w.exercises[i].cardio && (w.legacy || visible.includes(i) || r.ex?.[i])).length;
     const sub = [w.legacy ? "Старый план" : "", strength.length ? `${strength.filter(x => x.s.done).length} из ${total} упр.` : "", r.dur ? fmtLong(r.dur) : ""].filter(Boolean).join(" · ");
     const note = r.note ? `<div class="hist-ex"><b>Заметки</b><span>${esc(r.note)}</span></div>` : "";
     const noteOf = x => x.s.note ? `<div class="hist-note">📝 ${esc(x.s.note)}</div>` : "";
@@ -708,7 +732,7 @@ function render() {
     html += `<div class="empty">Эта тренировка пока пустая</div>`;
   } else {
     // В списке результаты только показываются; вносить их можно в открытом упражнении
-    orderOf(w).forEach(ei => {
+    orderOf(w, false, viewDate).forEach(ei => {
       const ex = w.exercises[ei];
       const s = getSlot(day, w.id, ei);
       const prev = prevFor(w, ei, day);
@@ -752,7 +776,7 @@ function render() {
 
 // ---------- Редактор плана ----------
 function renderEditor() {
-  const w = WORKOUTS.find(x => x.id === editing), order = orderOf(w, true);
+  const w = WORKOUTS.find(x => x.id === editing), order = editorOrder(w);
   const cards = order.map((ei, pos) => {
     const ex = w.exercises[ei];
     return `<section class="card plain ${ex.hidden ? "off" : ""}">
@@ -792,7 +816,7 @@ function splitSet(v) {
 function renderDetail() {
   const w = WORKOUTS.find(x => x.id === openEx.w), ei = openEx.e, ex = w.exercises[ei];
   const s = getSlot(viewDay(), w.id, ei), prev = prevFor(w, ei, viewDay());
-  const order = orderOf(w), pos = order.indexOf(ei);
+  const order = orderOf(w, false, viewDate), pos = order.indexOf(ei);
   const marks = recordMarks(viewDay(), w, ei);
   const photo = `<img class="photo" src="${photoSrc(w, ei)}" alt="${ex.photo ? "Первая фаза движения" : ""}" onerror="this.remove()">`;
   const photos = ex.photo
@@ -920,7 +944,7 @@ document.addEventListener("click", e => {
   else if (t.dataset.subclear) { setSub(""); render(); }
   else if (t.dataset.edit) { listScroll = window.scrollY; editing = current; render(); window.scrollTo(0, 0); }
   else if (t.dataset.mv) {
-    const w = WORKOUTS.find(x => x.id === editing), order = orderOf(w, true);
+    const w = WORKOUTS.find(x => x.id === editing), order = editorOrder(w);
     const pos = order.indexOf(+t.dataset.i), to = pos + +t.dataset.mv;
     if (to < 0 || to >= order.length) return;
     [order[pos], order[to]] = [order[to], order[pos]];
@@ -949,7 +973,7 @@ document.addEventListener("click", e => {
     document.getElementById("chart").innerHTML = chartHtml(WORKOUTS.find(x => x.id === openEx.w), openEx.e);
   }
   else if (t.dataset.next) {
-    const order = orderOf(WORKOUTS.find(x => x.id === openEx.w));
+    const order = orderOf(WORKOUTS.find(x => x.id === openEx.w), false, viewDate);
     openEx.e = order[order.indexOf(openEx.e) + 1]; render(); window.scrollTo(0, 0);
   }
   else if (t.dataset.donex) {
