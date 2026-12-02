@@ -18,11 +18,12 @@
   body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); padding-bottom: 90px; }
 
   header { background: var(--yellow); padding: 14px 16px; position: sticky; top: 0; z-index: 5; font-weight: 600; }
-  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+  .tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
   .tab { padding: 8px 2px; border-radius: 10px; border: 0; background: rgba(255,255,255,.55); font-size: 12px; font-weight: 600; }
   .tab.active { background: #fff; }
   .tab.running { box-shadow: inset 0 0 0 2px #222; }
   .tab.running::before { content: "● "; color: var(--done); }
+  .tab.archived { grid-column: 1 / -1; }
   #sessionName { font-size: 13px; opacity: .75; margin-left: 6px; }
 
   .card { cursor: pointer; }
@@ -32,6 +33,7 @@
   .back { border: 0; background: none; font-size: 16px; font-weight: 600; padding: 14px 4px 0; }
   .ex-title { font-size: 22px; margin: 8px 4px 2px; }
   .photo { width: 100%; border-radius: 14px; margin-bottom: 12px; }
+  .exercise-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .detail { margin-top: 0; font-size: 14px; }
   .detail .card, section.card:has(.detail) { cursor: default; }
   input.inp { width: 56px; padding: 8px 4px; border: 1px solid #ddd; border-radius: 8px; text-align: center; font-size: 16px; }
@@ -138,7 +140,8 @@
 // Беговая дорожка: два этапа, у каждого время (мин) и скорость (км/ч). Записывается как "время x скорость".
 // В данных стоит последним (чтобы не сбить номера уже сохранённых упражнений), а показывается первым.
 const CARDIO = { name: "Бег на беговой дорожке", cardio: true, reps: ["Ходьба", "Бег"], rest: 0, prev: [] };
-const WORKOUTS = [
+// Старые идентификаторы тренировок и позиции упражнений нужны для сохранённых результатов.
+const LEGACY_WORKOUTS = [
   {
     id: "back-biceps",
     prevDate: "20.05",
@@ -195,6 +198,62 @@ const WORKOUTS = [
     ]
   }
 ];
+const exercise = (name, sets, reps, rest, photo) =>
+  ({ name, reps: Array(sets).fill(reps), rest, photo, prev: [] });
+const ACTIVE_WORKOUTS = [
+  {
+    id: "v2-chest", tab: "Грудь", title: "Грудь, дельты и руки",
+    exercises: [
+      exercise("Жим штанги лёжа", 4, "6-10", 180, "Barbell_Bench_Press_-_Medium_Grip"),
+      exercise("Жим в «Хаммере» на низ груди", 3, "8-12", 120, "Machine_Bench_Press"),
+      { ...exercise("Кроссовер сверху вниз (замена «Хаммеру»)", 3, "12-15", 90, "Cable_Crossover"), hidden: true },
+      exercise("Жим гантелей на наклонной скамье", 3, "8-12", 120, "Incline_Dumbbell_Press"),
+      exercise("Махи гантелями в стороны", 3, "12-20", 60, "Side_Lateral_Raise"),
+      exercise("Сгибания «молот»", 3, "10-15", 90, "Hammer_Curls"),
+      exercise("Разгибание рук с канатом", 3, "10-15", 90, "Triceps_Pushdown_-_Rope_Attachment"),
+      CARDIO
+    ]
+  },
+  {
+    id: "v2-back", tab: "Спина", title: "Спина, задняя дельта и руки",
+    exercises: [
+      exercise("Гиперэкстензия", 3, "12-15", 90, "Hyperextensions_Back_Extensions"),
+      exercise("Тяга верхнего блока к груди", 4, "8-12", 120, "Wide-Grip_Lat_Pulldown"),
+      exercise("Горизонтальная тяга нижнего блока", 3, "8-12", 120, "Seated_Cable_Rows"),
+      exercise("Тяга гантели к поясу с опорой (на каждую руку)", 3, "10-12", 120, "One-Arm_Dumbbell_Row"),
+      exercise("Обратные разведения", 3, "12-20", 60, "Reverse_Flyes"),
+      exercise("Сгибания рук с EZ-грифом стоя", 3, "8-12", 90, "EZ-Bar_Curl"),
+      exercise("Разгибание из-за головы на блоке", 3, "10-15", 90, "Cable_Rope_Overhead_Triceps_Extension"),
+      CARDIO
+    ]
+  },
+  {
+    id: "v2-arms", tab: "Руки и дельты", title: "Руки и дельты",
+    exercises: [
+      exercise("Жим гантелей сидя", 3, "8-12", 120, "Seated_Dumbbell_Press"),
+      exercise("Махи гантелями в стороны", 3, "12-20", 60, "Side_Lateral_Raise"),
+      exercise("Обратные разведения", 3, "12-20", 60, "Reverse_Flyes"),
+      exercise("Паучьи сгибания", 3, "10-12", 90, "Spider_Curl"),
+      exercise("Сгибания «молот»", 3, "10-15", 90, "Hammer_Curls"),
+      exercise("Разгибание рук с канатом", 3, "10-15", 90, "Triceps_Pushdown_-_Rope_Attachment"),
+      exercise("Разгибание из-за головы на блоке", 3, "10-15", 90, "Cable_Rope_Overhead_Triceps_Extension"),
+      CARDIO
+    ]
+  },
+  {
+    id: "v2-legs", tab: "Ноги", title: "Ноги",
+    exercises: [
+      exercise("Жим ногами в платформе", 4, "8-12", 150, "Leg_Press"),
+      exercise("Румынская тяга", 3, "8-12", 150, "Romanian_Deadlift"),
+      exercise("Сгибание ног лёжа", 3, "10-15", 90, "Lying_Leg_Curls"),
+      exercise("Разгибание ног сидя", 2, "12-15", 90, "Leg_Extensions"),
+      exercise("Подъёмы на носки", 3, "12-20", 60, "Standing_Calf_Raises"),
+      CARDIO
+    ]
+  }
+];
+LEGACY_WORKOUTS.forEach(w => { w.legacy = true; });
+const WORKOUTS = ACTIVE_WORKOUTS.concat(LEGACY_WORKOUTS);
 // Исходный список упражнений запоминаем: правки плана накладываются поверх него (см. applyPlan)
 WORKOUTS.forEach(w => { w.base = w.exercises; });
 
@@ -217,6 +276,18 @@ const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return 
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 const dateKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const dayKey = () => dateKey(new Date());
+// Первая пятница цикла — 4 декабря 2026 года, затем руки и ноги через неделю.
+function fridayWorkout(date) {
+  const [y, m, d] = date.split("-").map(Number);
+  const week = Math.floor((Date.UTC(y, m - 1, d) - Date.UTC(2026, 10, 30)) / (7 * 86400000));
+  return week % 2 === 0 ? ACTIVE_WORKOUTS[2] : ACTIVE_WORKOUTS[3];
+}
+function scheduledWorkout(date) {
+  const dow = new Date(date + "T12:00:00").getDay();
+  if (dow === 1 || dow === 2) return ACTIVE_WORKOUTS[0];
+  if (dow === 3 || dow === 4) return ACTIVE_WORKOUTS[1];
+  return fridayWorkout(date);
+}
 
 function mergeDay(date, raw) {
   let d = null;
@@ -364,7 +435,7 @@ function loadAll() {
   });
 }
 
-let current = WORKOUTS[0].id;
+let current = scheduledWorkout(dayKey()).id;
 let editing = null; // id тренировки, план которой сейчас правится
 // Дата, за которую правятся результаты. null — сегодня (обычная тренировка), иначе прошлая тренировка из истории.
 let viewDate = null, addPast = false;
@@ -382,7 +453,7 @@ function prevFor(w, ei, date) {
     const t = getSlot(d, w.id, ei).today;
     if (t.some(v => v)) return { vals: t, label: d.slice(8) + "." + d.slice(5, 7) };
   }
-  return { vals: w.exercises[ei].prev, label: w.prevDate };
+  return { vals: w.exercises[ei].prev, label: w.prevDate || "Прошлый раз" };
 }
 
 // ---------- Отрисовка ----------
@@ -432,16 +503,17 @@ function noteFor(w, ei, date) {
   return "";
 }
 
-// Порядок показа: беговая дорожка первой, дальше как в списке
-// Без правок порядка: беговая дорожка первой. all — включая скрытые (нужно для истории).
+// Архивный план выводит дорожку первой. all — включая скрытые упражнения для истории.
 const orderOf = (w, all) => {
   const idx = w.exercises.map((_, i) => i);
   let order;
   if (w.order) { // порядок, выбранный в редакторе; новые упражнения добавляются в конец
     order = w.order.filter(i => w.exercises[i]);
     idx.forEach(i => { if (!order.includes(i)) order.push(i); });
-  } else {
+  } else if (w.legacy) {
     order = idx.filter(i => w.exercises[i].cardio).concat(idx.filter(i => !w.exercises[i].cardio));
+  } else {
+    order = idx;
   }
   return all ? order : order.filter(i => !w.exercises[i].hidden);
 };
@@ -558,9 +630,13 @@ function calendarHtml(items) {
 // Добавить тренировку, которую забыл записать
 function addPastHtml() {
   if (!addPast) return `<button class="ghost" data-addpast="1" style="margin:0 0 12px">＋ Добавить прошлую тренировку</button>`;
+  const options = workouts => workouts.map(w => `<option value="${w.id}">${esc(w.title)}</option>`).join("");
   return `<section class="card plain"><b>Прошлая тренировка</b>
     <label class="ed-l">Дата <input type="date" id="pastDate" class="ed-in" max="${dayKey()}"></label>
-    <label class="ed-l">Тренировка <select id="pastW" class="ed-in">${WORKOUTS.map(w => `<option value="${w.id}">${esc(w.title)}</option>`).join("")}</select></label>
+    <label class="ed-l">Тренировка <select id="pastW" class="ed-in">
+      <optgroup label="Новый план">${options(ACTIVE_WORKOUTS)}</optgroup>
+      <optgroup label="Старый план">${options(LEGACY_WORKOUTS)}</optgroup>
+    </select></label>
     <div class="segs"><button class="seg" data-pastcreate="1">Создать</button><button class="seg" data-addpast="0">Отмена</button></div></section>`;
 }
 
@@ -579,7 +655,8 @@ function renderHistory() {
   return html + (calDay ? items.filter(i => i.date === calDay) : items).map(({ date, w, r, done }) => {
     const d = new Date(date + "T12:00:00");
     const strength = done.filter(x => !x.ex.cardio);
-    const sub = [strength.length ? `${strength.filter(x => x.s.done).length} из ${w.exercises.filter(e => !e.cardio).length} упр.` : "", r.dur ? fmtLong(r.dur) : ""].filter(Boolean).join(" · ");
+    const total = w.exercises.filter((e, i) => !e.cardio && (w.legacy || !e.hidden || r.ex?.[i])).length;
+    const sub = [w.legacy ? "Старый план" : "", strength.length ? `${strength.filter(x => x.s.done).length} из ${total} упр.` : "", r.dur ? fmtLong(r.dur) : ""].filter(Boolean).join(" · ");
     const note = r.note ? `<div class="hist-ex"><b>Заметки</b><span>${esc(r.note)}</span></div>` : "";
     const noteOf = x => x.s.note ? `<div class="hist-note">📝 ${esc(x.s.note)}</div>` : "";
     const shown = x => x.ex.cardio
@@ -594,8 +671,10 @@ function renderHistory() {
 }
 
 function render() {
-  document.getElementById("tabs").innerHTML = WORKOUTS.concat([{ id: "history", tab: "История" }]).map(w =>
-    `<button class="tab ${w.id === current ? "active" : ""} ${sessionStart && w.id === sessionWid ? "running" : ""}" data-w="${w.id}">${esc(w.tab)}</button>`).join("");
+  const tabs = ACTIVE_WORKOUTS.concat({ id: "history", tab: "История" }, LEGACY_WORKOUTS.filter(w => w.id === sessionWid));
+  const activeTab = viewDate ? "history" : current;
+  document.getElementById("tabs").innerHTML = tabs.map(w =>
+    `<button class="tab ${w.id === activeTab ? "active" : ""} ${sessionStart && w.id === sessionWid ? "running" : ""} ${w.legacy ? "archived" : ""}" data-w="${w.id}">${esc(w.tab)}</button>`).join("");
 
   if (tg && tg.BackButton && tg.isVersionAtLeast("6.1")) { // кнопка «назад» Telegram в открытом упражнении
     try { (openEx || editing) && current !== "history" ? tg.BackButton.show() : tg.BackButton.hide(); } catch (e) {}
@@ -609,6 +688,9 @@ function render() {
   const day = viewDay(), now = new Date(day + "T12:00:00");
   const dateStr = `${weekdays[now.getDay()]} ${now.toLocaleDateString("ru-RU")}`;
   let html = `<h1>${esc(w.title)}</h1><div class="date">${dateStr}</div>`;
+  if (!viewDate && (w.id === "v2-arms" || w.id === "v2-legs")) {
+    html += `<div class="date">В эту пятницу по плану: ${esc(fridayWorkout(day).title.toLowerCase())}.</div>`;
+  }
   if (viewDate) html += `<div class="sub-banner">✎ Правка прошлой тренировки. Результаты вносятся без секундомера, всё сохраняется сразу.</div>
     <button class="start" data-doneedit="1">Готово</button>`;
   else html += subBanner() + (sessionStart ? "" : `<button class="start" id="startBtn">Начать тренировку!</button>`);
@@ -687,9 +769,11 @@ function renderEditor() {
 const parseRest = v => /:/.test(v) ? v.split(":").reduce((a, p) => a * 60 + (+p || 0), 0) : Math.round(+String(v).replace(",", ".") || 0);
 
 // ---------- Открытое упражнение ----------
-// Фото лежат в папке img/ и называются <id тренировки>-<номер упражнения с нуля>.jpg, например back-biceps-0.jpg.
+// Старые фото привязаны к позиции упражнения. Новый план использует общие пары кадров.
 // Если файла нет, фото просто не показывается.
-const photoSrc = (w, ei) => `img/${w.id}-${ei}.jpg`;
+const photoSrc = (w, ei, frame = 0) => w.exercises[ei].photo
+  ? `img/${w.exercises[ei].photo}_${frame}.jpg`
+  : `img/${w.id}-${ei}.jpg`;
 // "15x30" -> повторения "15" и вес "30"
 function splitSet(v) {
   v = String(v || "");
@@ -701,6 +785,10 @@ function renderDetail() {
   const s = getSlot(viewDay(), w.id, ei), prev = prevFor(w, ei, viewDay());
   const order = orderOf(w), pos = order.indexOf(ei);
   const marks = recordMarks(viewDay(), w, ei);
+  const photo = `<img class="photo" src="${photoSrc(w, ei)}" alt="${ex.photo ? "Первая фаза движения" : ""}" onerror="this.remove()">`;
+  const photos = ex.photo
+    ? `<div class="exercise-photos">${photo}<img class="photo" src="${photoSrc(w, ei, 1)}" alt="Вторая фаза движения" onerror="this.remove()"></div>`
+    : photo;
   const rows = ex.cardio ? ex.reps.map((label, si) => {
     const v = splitSet(s.today[si]), p = splitSet(prev.vals[si]);
     return `<tr>
@@ -724,7 +812,7 @@ function renderDetail() {
     <button class="back" data-back="1">← К списку</button>
     <h1 class="ex-title">${esc(ex.name)}</h1>
     <div class="date">${esc(w.title)} · упражнение ${pos + 1} из ${order.length}</div>
-    <img class="photo" src="${photoSrc(w, ei)}" alt="" onerror="this.remove()">
+    ${photos}
     <section class="card">${ex.reps.length ? `<table class="detail">
       ${ex.cardio
         ? `<tr><th>Этап</th><th>${prev.label || "Прошлый раз"}</th><th>Время, мин</th><th>Скорость, км/ч</th></tr>`
@@ -874,7 +962,8 @@ document.addEventListener("click", e => {
 });
 // Вносить результаты можно только во время начатой тренировки
 function needSession(after) {
-  if (viewDate || sessionStart) return true; // правка прошлой тренировки идёт без секундомера
+  if (viewDate || (sessionStart && sessionWid === current)) return true;
+  if (sessionStart) { toast("Сначала заверши начатую тренировку"); return false; }
   ask("Сначала нужно начать тренировку. Начать сейчас?", () => { startSession(); if (after) after(); });
   return false;
 }
