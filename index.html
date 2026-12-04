@@ -147,7 +147,7 @@
 // sets: прошлый результат "повторения x вес" для каждого подхода.
 // reps — сколько повторений нужно, rest — отдых в секундах.
 // Беговая дорожка: два этапа, у каждого время (мин) и скорость (км/ч). Записывается как "время x скорость".
-// В данных стоит последним (чтобы не сбить номера уже сохранённых упражнений), а показывается первым.
+// Номер дорожки сохраняется для истории, её место на экране задаётся отдельно.
 const CARDIO = { name: "Бег на беговой дорожке", cardio: true, reps: ["Ходьба", "Бег"], rest: 0, prev: [] };
 // Старые идентификаторы тренировок и позиции упражнений нужны для сохранённых результатов.
 const LEGACY_WORKOUTS = [
@@ -211,18 +211,20 @@ const exercise = (name, sets, reps, rest, photo) =>
   ({ name, reps: Array(sets).fill(reps), rest, photo, prev: [] });
 // Отдельный номер, чтобы не сдвигать сохранённые позиции, включая добавленные пользователем упражнения.
 const REVERSE_PEC_DECK_SLOT = -1;
+const ABS_SLOT = -2;
+const ACTIVE_CARDIO = { ...CARDIO, photo: "Jogging_Treadmill" };
 const ACTIVE_WORKOUTS = [
   {
     id: "v2-chest", tab: "Грудь", title: "Грудь, дельты и руки",
     exercises: [
       exercise("Жим штанги лёжа", 4, "6-10", 180, "Barbell_Bench_Press_-_Medium_Grip"),
       exercise("Жим в «Хаммере» на низ груди", 3, "8-12", 120, "Machine_Bench_Press"),
-      { ...exercise("Кроссовер сверху вниз (замена «Хаммеру»)", 3, "12-15", 90, "Cable_Crossover"), hidden: true },
+      exercise("Кроссовер сверху вниз", 3, "12-15", 90, "Cable_Crossover"),
       exercise("Жим гантелей на наклонной скамье", 3, "8-12", 120, "Incline_Dumbbell_Press"),
       exercise("Махи гантелями в стороны", 3, "12-20", 60, "Side_Lateral_Raise"),
       exercise("Сгибания «молот»", 3, "10-15", 90, "Hammer_Curls"),
       exercise("Разгибание рук с канатом", 3, "10-15", 90, "Triceps_Pushdown_-_Rope_Attachment"),
-      CARDIO
+      ACTIVE_CARDIO
     ]
   },
   {
@@ -236,7 +238,7 @@ const ACTIVE_WORKOUTS = [
       exercise("Обратные разведения", 3, "12-20", 60, "Reverse_Flyes"),
       exercise("Сгибания рук с EZ-грифом стоя", 3, "8-12", 90, "EZ-Bar_Curl"),
       exercise("Разгибание из-за головы на блоке", 3, "10-15", 90, "Cable_Rope_Overhead_Triceps_Extension"),
-      CARDIO
+      ACTIVE_CARDIO
     ]
   },
   {
@@ -250,7 +252,7 @@ const ACTIVE_WORKOUTS = [
       exercise("Сгибания «молот»", 3, "10-15", 90, "Hammer_Curls"),
       exercise("Разгибание рук с канатом", 3, "10-15", 90, "Triceps_Pushdown_-_Rope_Attachment"),
       exercise("Разгибание из-за головы на блоке", 3, "10-15", 90, "Cable_Rope_Overhead_Triceps_Extension"),
-      CARDIO
+      ACTIVE_CARDIO
     ]
   },
   {
@@ -261,7 +263,7 @@ const ACTIVE_WORKOUTS = [
       exercise("Сгибание ног лёжа", 3, "10-15", 90, "Lying_Leg_Curls"),
       exercise("Разгибание ног сидя", 2, "12-15", 90, "Leg_Extensions"),
       exercise("Подъёмы на носки", 3, "12-20", 60, "Standing_Calf_Raises"),
-      CARDIO
+      ACTIVE_CARDIO
     ]
   }
 ];
@@ -327,6 +329,9 @@ function applyPlan(w) {
   const p = plans[w.id] || {};
   const list = w.base.map((e, i) => Object.assign({}, e, (p.ex || {})[i] || {}));
   (p.extra || []).forEach(e => list.push(Object.assign({ rest: 120, prev: [] }, e)));
+  if (!w.legacy) {
+    list[ABS_SLOT] = Object.assign(exercise("Скручивания на пресс", 4, "15-20", 60, "Crunches"), p.ex?.[ABS_SLOT]);
+  }
   if (w.reverseFlyIndex !== undefined) {
     list[w.reverseFlyIndex].hidden = true;
     list[REVERSE_PEC_DECK_SLOT] = Object.assign(
@@ -523,17 +528,20 @@ function noteFor(w, ei, date) {
   return "";
 }
 
-// Архивный план выводит дорожку первой. all — включая скрытые упражнения для истории.
+// Дорожка идёт первой в исходном плане. all включает скрытые упражнения для истории.
 const orderOf = (w, all, date) => {
   const idx = w.exercises.map((_, i) => i);
   let order;
   if (w.order) { // порядок, выбранный в редакторе; новые упражнения добавляются в конец
     order = w.order.filter(i => w.exercises[i]);
     idx.forEach(i => { if (!order.includes(i)) order.push(i); });
-  } else if (w.legacy) {
-    order = idx.filter(i => w.exercises[i].cardio).concat(idx.filter(i => !w.exercises[i].cardio));
   } else {
     order = idx;
+  }
+  // Порядок без слота пресса сохранён до обновления программы.
+  if ((!w.legacy || !w.order) && !order.includes(ABS_SLOT)) {
+    order = order.filter(i => w.exercises[i].cardio).concat(order.filter(i => !w.exercises[i].cardio));
+    if (!w.legacy) order.push(ABS_SLOT);
   }
   if (w.reverseFlyIndex !== undefined && !order.includes(REVERSE_PEC_DECK_SLOT)) {
     order.splice(order.indexOf(w.reverseFlyIndex) + 1, 0, REVERSE_PEC_DECK_SLOT);
